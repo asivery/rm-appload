@@ -107,6 +107,8 @@ int fbShimIoctl(int fd, unsigned long request, char *ptr) {
             screeninfo->xres_virtual = clientConnection->width();
             screeninfo->yres_virtual = clientConnection->height();
 
+            if (shimRotation && getenv("QTFB_SHIM_REPORT_ROTATION") != NULL)
+                screeninfo->rotate = (shimRotation == 1) ? 1 : (shimRotation == 3) ? 3 : 2;
             screeninfo->red.offset = 11;
             screeninfo->red.length = 5;
             screeninfo->green.offset = 5;

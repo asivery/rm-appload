@@ -73,6 +73,8 @@ static TouchSlots touchSlots; // Only used by the input polling thread
 
 struct PIDEventQueue *pidEventQueue;
 
+int shimRotation = 0;
+
 static struct input_event evt(unsigned short type, unsigned short code, int value) {
 #if (__BITS_PER_LONG != 32)
     timeval time;
@@ -111,6 +113,14 @@ int mapQTToX11Key(int key) {
         case 0x01000020:    return 0xffe1;      // Shift
         case 0x01000021:    return 0xffe3;      // Control
         case 0x01000023:    return 0xffe9;      // Alt
+        // Without these, the fall-through below maps a modifier to (key & 0xFF):
+        // Caps Lock (0x01000024) arrives as '$', Meta as '"', NumLock as '%',
+        // ScrollLock as '&' - measured on the rM2 folio, where Caps Lock typed a
+        // stray '$' into every text field.
+        case 0x01000022:    return 0xffeb;      // Meta / Super
+        case 0x01000024:    return 0xffe5;      // Caps Lock
+        case 0x01000025:    return 0xff7f;      // Num Lock
+        case 0x01000026:    return 0xff14;      // Scroll Lock
     }
 
     // Mask the pure ascii:
@@ -297,7 +307,13 @@ static void pollInputUpdates() {
                 default: break;
             }
         } else if (message.type == MESSAGE_DEVICE_STATE_INIT || message.type == MESSAGE_DEVICE_STATE_CHANGED) {
-            // ?
+            // The compositor rotates our image without telling the client, so a
+            // client cannot lay out for a rotated window. Record it; fb-shim.cpp
+            // exposes it via FBIOGET_VSCREENINFO.rotate (opt-in).
+            if (message.deviceStateChanged.reason == STATE_CHANGED_REASON_ROTATION) {
+                int r = message.deviceStateChanged.rotation.rotation;
+                if (r >= 0 && r <= 3) shimRotation = r;
+            }
         }
     }
 }
@@ -342,6 +358,15 @@ int inputShimOpen(fileident_t identity, int flags, mode_t mode) {
     e("null", *identNull);
     #undef e
     if(identNull->find(identity) != identNull->end()) {
+        // The "null" device is the keyboard-folio node on rM2: apps normally get
+        // an empty fake device because the loader forwards keys as INPUT_BTN_*
+        // instead. That hides keys xochitl consumes before the loader sees them
+        // (backslash, grave), so with QTFB_SHIM_PASSTHROUGH_NULL the real node is
+        // opened instead and the client decodes evdev codes itself.
+        if (getenv("QTFB_SHIM_PASSTHROUGH_NULL") != NULL) {
+            CERR << "[QTFB SHIM INPUT]: passthrough for the null (folio) node" << std::endl;
+            return INTERNAL_SHIM_NOT_APPLICABLE;
+        }
         int fd = createInEventMap(QUEUE_NULL, flags);
         CERR << "Open null " << fd << std::endl;
         return fd;
