@@ -107,8 +107,18 @@ int fbShimIoctl(int fd, unsigned long request, char *ptr) {
             screeninfo->xres_virtual = clientConnection->width();
             screeninfo->yres_virtual = clientConnection->height();
 
-            if (shimRotation && getenv("QTFB_SHIM_REPORT_ROTATION") != NULL)
-                screeninfo->rotate = (shimRotation == 1) ? 1 : (shimRotation == 3) ? 3 : 2;
+            // Kernel fb rotate semantics (0, 90cw=1, 180=2, 90ccw=3) vs the
+            // packet's FBController::Rotation (Deg0=0, Deg90L=1, Deg90R=2,
+            // Deg180=3): 1 and 2 swap. Measured on an rM2, folio landscape is
+            // loader Deg90L (1) -> reported 3.
+            if (shimRotation && getenv("QTFB_SHIM_REPORT_ROTATION") != NULL) {
+                switch (shimRotation) {
+                case 1: screeninfo->rotate = 3; break;  // Deg90L -> FB_ROTATE_LEFT
+                case 2: screeninfo->rotate = 1; break;  // Deg90R -> FB_ROTATE_RIGHT
+                case 3: screeninfo->rotate = 2; break;  // Deg180 -> FB_ROTATE_UP
+                default: screeninfo->rotate = 0; break; // Deg0
+                }
+            }
             screeninfo->red.offset = 11;
             screeninfo->red.length = 5;
             screeninfo->green.offset = 5;
